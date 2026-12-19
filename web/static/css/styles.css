@@ -338,7 +338,9 @@ body[data-page="metrics"] .topnav-link[data-nav="metrics"] {
     display: grid;
     grid-template-columns: 1fr 1.5fr 1.5fr;
     gap: 20px;
-    flex: 1;
+    /* size to its content: with flex:1 the grid kept one row's height when the
+       charts wrapped onto two rows, so the second row slid under Recent Scans */
+    flex: none;
     min-height: 320px;
 }
 
@@ -360,6 +362,25 @@ body[data-page="metrics"] .topnav-link[data-nav="metrics"] {
     position: relative;
     width: 100%;
     height: 100%;
+}
+
+/* Overview charts: fixed height so a responsive canvas can never grow past its
+   card and slide underneath the Recent Scans panel. */
+.chart-arena .chart-wrapper {
+    flex: none;
+    height: 260px;
+}
+
+.gauge-value {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 18%;
+    text-align: center;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--neon-green);
+    pointer-events: none;
 }
 
 pre {

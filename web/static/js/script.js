@@ -214,10 +214,23 @@ async function loadOverview() {
         setText('ov_completeness', mc ? mc.macro_f1.toFixed(2) + '%' : 'N/A (retrain to compute)');
 
         setText('ov_base_name', base.name);
-        setText('ov_base_acc', base.accuracy.toFixed(2) + '%');
-        setText('ov_base_pre', base.precision.toFixed(2) + '%');
-        setText('ov_base_rec', base.recall.toFixed(2) + '%');
-        setText('ov_base_note', base.is_measured ? '' : (base.note || 'Reference value, not measured on this dataset.'));
+        if (base.is_measured && base.balanced_accuracy !== undefined) {
+            // Measured on PAC-X's native input (sandbox API traces, ~98% malware):
+            // balanced accuracy / specificity / recall are the fair numbers there.
+            setText('ov_base_acc_label', 'Balanced accuracy:');
+            setText('ov_base_pre_label', 'Ability to avoid false alarms (Specificity):');
+            setText('ov_base_rec_label', 'Ability to catch all threats (Recall):');
+            setText('ov_base_acc', base.balanced_accuracy.toFixed(2) + '%');
+            setText('ov_base_pre', base.specificity.toFixed(2) + '%');
+            setText('ov_base_rec', base.recall.toFixed(2) + '%');
+            setText('ov_base_note', base.note || '');
+        } else {
+            setText('ov_base_acc', base.accuracy.toFixed(2) + '%');
+            setText('ov_base_pre', base.precision.toFixed(2) + '%');
+            setText('ov_base_rec', base.recall.toFixed(2) + '%');
+            setText('ov_base_note', base.is_measured ? '' : (base.note || 'Reference value, not measured on this dataset.'));
+        }
+        setText('ov_gauge_value', accuracyPct.toFixed(2) + '%');
 
         setText('ov_gnn_name', gnn.name);
         setText('ov_gnn_acc', gnn.accuracy.toFixed(2) + '%');
@@ -757,7 +770,7 @@ function updateDashboard(data, gnnConf) {
         document.getElementById('pacx_conf').innerText = (data.path_pacx.confidence * 100).toFixed(1) + "% Confidence";
 
         document.getElementById('gnn_pred').innerText = data.path_gnn.prediction;
-        document.getElementById('gnn_conf').innerText = (displayGnnConf * 100).toFixed(1) + "% Confidence";
+        document.getElementById('gnn_conf').innerText = (displayGnnConf * 100).toFixed(1) + "%";
         const agent1Status = document.getElementById('pacx_status');
         if (agent1Status) {
             agent1Status.innerText = data.path_pacx.prediction === "Malicious" ? "Heuristic Alert" : "Heuristic Clear";
@@ -766,9 +779,13 @@ function updateDashboard(data, gnnConf) {
 
         const agent1Reasoning = document.getElementById('agent1_reasoning');
         if (agent1Reasoning) {
-            const familyLine = data.path_gnn.predicted_family
-                ? `<div style="margin-top:8px;color:#94a3b8;">Top GNN family: <b>${data.path_gnn.predicted_family}</b> (${(data.path_gnn.family_confidence * 100).toFixed(1)}%)</div>`
-                : "";
+            // A family name is only meaningful when most of the graph carries real
+            // data; for a text log (1 of 4 parts filled) it would be a guess.
+            const famComp = Number(data.completeness_raw ?? data.path_gnn.completeness ?? 0);
+            const familyLine = !data.path_gnn.predicted_family ? ""
+                : famComp < 0.5
+                    ? `<div style="margin-top:8px;color:#94a3b8;">Malware family: not shown (only ${Math.round(famComp * 4)} of 4 graph parts had data, so a family guess would not be reliable).</div>`
+                    : `<div style="margin-top:8px;color:#94a3b8;">Top GNN family: <b>${data.path_gnn.predicted_family}</b> (${(data.path_gnn.family_confidence * 100).toFixed(1)}%)</div>`;
             agent1Reasoning.innerHTML = `${reasoningSourceBadge(data.agent1.reasoning_source)}${data.agent1.reasoning}${familyLine}`;
         }
 
@@ -896,7 +913,7 @@ function updateDashboard(data, gnnConf) {
 async function executePipelineAnimation() {
     const steps = ['step-input', 'step-adapter', 'step-graph', 'step-gnn', 'step-decision'];
     for (let step of steps) { document.getElementById(step).className = "step"; } // reset
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < steps.length; i++) {
         document.getElementById(steps[i]).className = "step active";
         await sleep(400);
     }
@@ -1014,11 +1031,16 @@ async function loadMetricsReport() {
 
                     document.getElementById('live_gnn_diag').innerText = data.path_gnn.prediction;
                     document.getElementById('live_gnn_conf').innerText = (clipped(data.path_gnn.confidence) * 100).toFixed(1) + '%';
-                    document.getElementById('live_gnn_family').innerText = data.path_gnn.predicted_family || '-';
+                    const liveComp = clipped(data.path_gnn.completeness);
+                    document.getElementById('live_gnn_family').innerText = liveComp < 0.5
+                        ? `n/a (only ${Math.round(liveComp * 4)} of 4 graph parts had data)`
+                        : (data.path_gnn.predicted_family || '-');
                     document.getElementById('live_gnn_completeness').innerText = (clipped(data.path_gnn.completeness) * 100).toFixed(0) + '%';
-                    document.getElementById('live_gnn_topclasses').innerText = (data.path_gnn.top_classes || [])
-                        .map(item => `${item.label} ${(item.confidence * 100).toFixed(1)}%`)
-                        .join(' | ') || 'No top classes available.';
+                    document.getElementById('live_gnn_topclasses').innerText = liveComp < 0.5
+                        ? 'Family ranking hidden: too little graph data for a reliable family guess.'
+                        : ((data.path_gnn.top_classes || [])
+                            .map(item => `${item.label} ${(item.confidence * 100).toFixed(1)}%`)
+                            .join(' | ') || 'No top classes available.');
 
                     document.getElementById('live_better_model').innerText = data.agent1.better_model;
                     document.getElementById('live_agreement').innerText = data.agent1.agreement ? 'PAC-X and GNN agree' : 'PAC-X and GNN disagree';
@@ -1063,11 +1085,26 @@ async function loadMetricsReport() {
             
             if (data.success) {
                 const base = data.baseline_model;
-                document.getElementById('rep_base_title').innerText = base.name;
-                document.getElementById('rep_base_acc').innerText = base.accuracy.toFixed(2) + '%';
-                document.getElementById('rep_base_pre').innerText = base.precision.toFixed(2) + '%';
-                document.getElementById('rep_base_rec').innerText = base.recall.toFixed(2) + '%';
-                document.getElementById('rep_base_f1').innerText = base.f1_score.toFixed(2) + '%';
+                const baseMeasured = base.is_measured && base.balanced_accuracy !== undefined;
+                const setT = (id, t) => { const el = document.getElementById(id); if (el) el.innerText = t; };
+                if (baseMeasured) {
+                    document.getElementById('rep_base_title').innerHTML =
+                        `${base.name}<div style="font-size:0.75rem;color:#94a3b8;font-weight:400;margin-top:4px;">measured on ${base.dataset_label}</div>`;
+                    setT('rep_base_acc_label', 'Balanced accuracy');
+                    setT('rep_base_pre_label', 'Specificity (avoid false alarms)');
+                    setT('rep_base_rec_label', 'Recall (catch threats)');
+                    setT('rep_base_f1_label', 'Raw accuracy');
+                    setT('rep_base_acc', base.balanced_accuracy.toFixed(2) + '%');
+                    setT('rep_base_pre', base.specificity.toFixed(2) + '%');
+                    setT('rep_base_rec', base.recall.toFixed(2) + '%');
+                    setT('rep_base_f1', base.raw_accuracy.toFixed(2) + '%');
+                } else {
+                    document.getElementById('rep_base_title').innerText = base.name;
+                    setT('rep_base_acc', base.accuracy.toFixed(2) + '%');
+                    setT('rep_base_pre', base.precision.toFixed(2) + '%');
+                    setT('rep_base_rec', base.recall.toFixed(2) + '%');
+                    setT('rep_base_f1', base.f1_score.toFixed(2) + '%');
+                }
                 
                 // Helper to render heatmap
                 function renderMatrix(prefix, matrix, baseColor) {
@@ -1120,22 +1157,31 @@ async function loadMetricsReport() {
                 if (window.metricsChartInstance) {
                     window.metricsChartInstance.destroy();
                 }
+                // Compare both detectors on metrics that are fair under class imbalance,
+                // computed from each one's real confusion matrix.
+                const rates = (cm) => {
+                    const spec = (cm.tn + cm.fp) ? 100 * cm.tn / (cm.tn + cm.fp) : 0;
+                    const rec = (cm.tp + cm.fn) ? 100 * cm.tp / (cm.tp + cm.fn) : 0;
+                    return [(spec + rec) / 2, spec, rec].map(v => Number(v.toFixed(2)));
+                };
+                const baseRates = rates(base.confusion_matrix);
+                const gnnRates = rates(gnn.confusion_matrix);
                 window.metricsChartInstance = new Chart(ctx, {
                     type: 'bar',
                     data: {
-                        labels: ['Accuracy', 'Precision', 'Recall', 'F1-Score'],
+                        labels: ['Balanced accuracy', 'Specificity (avoid false alarms)', 'Recall (catch threats)'],
                         datasets: [
                             {
-                                label: base.name,
-                                data: [base.accuracy, base.precision, base.recall, base.f1_score],
+                                label: baseMeasured ? `${base.name} (on ${base.dataset_label})` : base.name,
+                                data: baseRates,
                                 backgroundColor: 'rgba(34, 211, 238, 0.6)',
                                 borderColor: '#22d3ee',
                                 borderWidth: 1,
                                 borderRadius: 4
                             },
                             {
-                                label: gnn.name,
-                                data: [gnn.accuracy, gnn.precision, gnn.recall, gnn.f1_score],
+                                label: `${gnn.name} (on the ${data.dataset_size}-sample test set)`,
+                                data: gnnRates,
                                 backgroundColor: 'rgba(74, 222, 128, 0.6)',
                                 borderColor: '#4ade80',
                                 borderWidth: 1,
@@ -1147,12 +1193,18 @@ async function loadMetricsReport() {
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: {
-                            legend: { position: 'top', labels: { color: '#cbd5e1', font: {family: 'Inter'} } }
+                            legend: { position: 'top', labels: { color: '#cbd5e1', font: {family: 'Inter'} } },
+                            title: {
+                                display: true,
+                                text: 'Each detector measured on its own native input (not a head-to-head on one dataset)',
+                                color: '#94a3b8',
+                                font: { size: 11, weight: 'normal' }
+                            }
                         },
                         scales: {
                             y: {
                                 beginAtZero: false,
-                                min: 60,
+                                min: 50,
                                 max: 100,
                                 grid: { color: 'rgba(255, 255, 255, 0.05)' },
                                 ticks: { color: '#94a3b8' }

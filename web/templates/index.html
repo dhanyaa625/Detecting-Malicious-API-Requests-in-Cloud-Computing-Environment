@@ -67,9 +67,9 @@
                     <h3 class="panel-header">🛡️ <span id="ov_base_name">PAC-X</span>
                         <button class="info-tip" aria-label="What is PAC-X?">?<span class="info-tip-bubble">A fast rule-based heuristic engine: checks entropy, known-suspicious API calls, and text patterns (Prospect-Aspect-Context). No training required, but easier for malware to evade than a learned model.</span></button>
                     </h3>
-                    <div class="stat-row"><span>Accuracy Score:</span><strong style="color: #e2e8f0;" id="ov_base_acc">-</strong></div>
-                    <div class="stat-row"><span>Ability to avoid false alarms (Precision):</span><strong style="color: #e2e8f0;" id="ov_base_pre">-</strong></div>
-                    <div class="stat-row"><span>Ability to catch all threats (Recall):</span><span class="status-badge" style="background: #334155; color: #cbd5e1;" id="ov_base_rec">-</span></div>
+                    <div class="stat-row"><span id="ov_base_acc_label">Accuracy Score:</span><strong style="color: #e2e8f0;" id="ov_base_acc">-</strong></div>
+                    <div class="stat-row"><span id="ov_base_pre_label">Ability to avoid false alarms (Precision):</span><strong style="color: #e2e8f0;" id="ov_base_pre">-</strong></div>
+                    <div class="stat-row"><span id="ov_base_rec_label">Ability to catch all threats (Recall):</span><span class="status-badge" style="background: #334155; color: #cbd5e1;" id="ov_base_rec">-</span></div>
                     <div style="margin-top: 8px; color: #64748b; font-size: 0.8rem;" id="ov_base_note"></div>
                 </div>
                 <div class="glass-card showdown-panel" style="box-shadow: 0 0 15px rgba(74, 222, 128, 0.3); border-color: var(--neon-green);">
@@ -85,8 +85,8 @@
             <!-- Visualizations Array -->
             <div class="chart-arena">
                 <div class="glass-card chart-box">
-                    <h3>Average AI Confidence Level</h3>
-                    <div class="chart-wrapper"><canvas id="gaugeChart"></canvas></div>
+                    <h3>Test Accuracy (11-class)</h3>
+                    <div class="chart-wrapper"><canvas id="gaugeChart"></canvas><div class="gauge-value" id="ov_gauge_value">-</div></div>
                 </div>
                 <div class="glass-card chart-box">
                     <h3>Per-Family Detection Performance (F1 Score)</h3>

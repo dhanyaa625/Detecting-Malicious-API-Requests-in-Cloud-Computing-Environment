@@ -16,6 +16,15 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
+
+# Cached /api/report payload (see get_detailed_report).
+_REPORT_CACHE = None
+
+
+def _invalidate_report_cache():
+    global _REPORT_CACHE
+    _REPORT_CACHE = None
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from typing import Optional
 
@@ -278,6 +287,54 @@ def estimate_pacx_baseline_metrics(dataset_size, positive_samples):
     }
 
 
+PACX_MINED_SIGNALS_FILE = os.path.join("data", "pacx_mining", "mined_api_signals.json")
+
+
+def measured_pacx_baseline_metrics():
+    """
+    PAC-X's REAL, measured performance on its native input: the untouched 20%
+    test split (8,776 traces) of the Cuckoo sandbox API-call dataset that its
+    evidence weights were mined from (data/pacx_mining/mined_api_signals.json,
+    test_summary). This replaces estimate_pacx_baseline_metrics() on the
+    dashboard, whose "reference values" were projections, not measurements.
+
+    The trace set is ~98% malware, so plain accuracy and precision are
+    dominated by the malware class; balanced accuracy, specificity (benign
+    files correctly passed) and recall (malware caught) are the fair numbers,
+    and those are what the dashboard shows. Returns None if the file is absent.
+    """
+    try:
+        with open(PACX_MINED_SIGNALS_FILE, "r", encoding="utf-8") as handle:
+            summary = json.load(handle)["test_summary"]
+    except Exception:
+        return None
+
+    n_benign = int(summary["n_benign"])
+    n_malicious = int(summary["n_malicious"])
+    fp = int(round(n_benign * summary["false_positive_rate"] / 100.0))
+    tn = n_benign - fp
+    fn = int(round(n_malicious * summary["false_negative_rate"] / 100.0))
+    tp = n_malicious - fn
+    specificity = 100.0 * tn / n_benign if n_benign else 0.0
+    recall = 100.0 * tp / n_malicious if n_malicious else 0.0
+
+    return {
+        "name": "PAC-X Heuristic",
+        "is_measured": True,
+        "dataset_label": f"{n_benign + n_malicious:,} held-out real sandbox API traces",
+        "balanced_accuracy": round(summary["balanced_accuracy"], 2),
+        "raw_accuracy": round(summary["raw_accuracy"], 2),
+        "specificity": round(specificity, 2),
+        "recall": round(recall, 2),
+        "confusion_matrix": {"tn": tn, "fp": fp, "fn": fn, "tp": tp},
+        "note": (
+            f"Measured on {n_benign + n_malicious:,} held-out real sandbox API traces "
+            "(PAC-X's native input), not on the GNN's test set. On the GNN's numeric "
+            "test set PAC-X has no API text to read -- see the ablation study."
+        ),
+    }
+
+
 def summarize_multiclass_confusion(predictions):
     """Real per-family confusion matrix and metrics (11-class), not the
     binary benign/malicious collapse used by summarize_binary_confusion."""
@@ -374,7 +431,7 @@ def build_dataset_report():
         "success": True,
         "dataset_size": gnn_metrics["dataset_size"],
         "gnn_model_multiclass": multiclass_metrics,
-        "baseline_model": estimate_pacx_baseline_metrics(
+        "baseline_model": measured_pacx_baseline_metrics() or estimate_pacx_baseline_metrics(
             gnn_metrics["dataset_size"],
             gnn_metrics["positive_samples"],
         ),
@@ -924,6 +981,7 @@ def _run_agent2_retrain_background():
                 model.load_state_dict(state_dict)
                 model.eval().to(device)
             print("[+] Reloaded new weights into active memory. Next analysis will use them.")
+            _invalidate_report_cache()  # dashboard metrics must be recomputed for the new weights
         except Exception as reload_err:
             print(f"[-] Reload model weights failed: {reload_err}")
 
@@ -1421,11 +1479,18 @@ async def audit_viz():
 
 @app.get("/api/report")
 async def get_detailed_report():
-    """Returns dataset-backed metrics instead of confidence-derived placeholders."""
-    report = build_dataset_report()
-    if not report:
-        raise HTTPException(status_code=404, detail="Report data not found. Please generate gnn_outputs.json first.")
-    return report
+    """Returns dataset-backed metrics instead of confidence-derived placeholders.
+
+    The evaluation runs the model over the whole 1,029-sample test split, which
+    takes ~20 s on a free-tier CPU, so the result is computed once and cached;
+    the cache is cleared whenever Agent 2 reloads new weights."""
+    global _REPORT_CACHE
+    if _REPORT_CACHE is None:
+        report = await run_in_threadpool(build_dataset_report)
+        if not report:
+            raise HTTPException(status_code=404, detail="Report data not found. Please generate gnn_outputs.json first.")
+        _REPORT_CACHE = report
+    return _REPORT_CACHE
 
 @app.get("/api/ablation")
 async def get_ablation_report():
@@ -1444,6 +1509,25 @@ async def get_training_history():
         raise HTTPException(status_code=404, detail="No training history found. Run agentic_pacx/gnn_classification.py first.")
     with open(history_path, "r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _warm_report_cache():
+    """Compute the dashboard report once in the background at start-up, so the
+    first visitor (e.g. right after the free host wakes up) does not wait ~20 s."""
+    global _REPORT_CACHE
+    try:
+        report = build_dataset_report()
+        if report and _REPORT_CACHE is None:
+            _REPORT_CACHE = report
+            print("[+] Dashboard report pre-computed and cached.")
+    except Exception as warm_err:
+        print(f"[-] Report warm-up skipped: {warm_err}")
+
+
+@app.on_event("startup")
+async def _start_report_warmup():
+    threading.Thread(target=_warm_report_cache, daemon=True).start()
+
 
 if __name__ == "__main__":
     import uvicorn

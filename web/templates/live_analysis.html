@@ -80,7 +80,7 @@
             <div class="metric-ribbon">
                 <div class="glass-card"><h4>Requests Analyzed</h4><span id="m_total" class="metric-val text-white">0</span></div>
                 <div class="glass-card"><h4>Classified Benign</h4><span id="m_trusted" class="metric-val text-green">0</span></div>
-                <div class="glass-card"><h4>Classified Malicious</h4><span id="m_escalated" class="metric-val text-red">0</span></div>
+                <div class="glass-card"><h4>Flagged (Malicious or Suspicious)</h4><span id="m_escalated" class="metric-val text-red">0</span></div>
                 <div class="glass-card"><h4>Feature Completeness</h4><span id="m_comp" class="metric-val text-cyan">0%</span></div>
             </div>
 
@@ -154,7 +154,7 @@
                         <button class="info-tip" aria-label="What is the GNN pathway?">?<span class="info-tip-bubble">A Graph Attention Network trained on real malware structure. Learns patterns rule-based checks miss, including on malware families it wasn't directly trained on (zero-day generalization).</span></button>
                     </h3>
                     <div class="stat-row"><span>Diagnosis:</span><strong id="gnn_pred">-</strong></div>
-                    <div class="stat-row"><span>Confidence Level:</span><strong id="gnn_conf">-</strong></div>
+                    <div class="stat-row"><span title="How sure the GNN is. It drops when few of the 4 graph parts have data, even if the sample looks malicious.">Certainty:</span><strong id="gnn_conf">-</strong></div>
                     <div class="stat-row"><span>Action Taken:</span><span class="status-badge" id="gnn_status">-</span></div>
                 </div>
             </div>
