@@ -623,11 +623,13 @@ async function runAnalysis(rowIndex = null) {
         updateDashboard(formattedData, neuralConf);
         restoreNavigationButtons(formattedData);
 
-        restoreSidebar();
-        
-        // Save to session storage for multi-page routing
+        // Save to session storage for multi-page routing. This must happen
+        // BEFORE restoreSidebar(), which reads it back: in the old order step 5
+        // and the Agent 2 status showed the PREVIOUS scan's result.
         sessionStorage.setItem('scanData', JSON.stringify({formattedData, gnnConf: neuralConf}));
-        
+
+        restoreSidebar();
+
     } catch (error) {
         console.error("Analysis Error:", error);
         document.getElementById('m_total').innerText = "0";
