@@ -180,6 +180,9 @@ body[data-page="metrics"] .topnav-link[data-nav="metrics"] {
 
 .glow-button {
     width: 100%;
+    /* padding inside the 100% width: the <a> version of this button was 32 px
+       too wide and gave the results panel a sideways scrollbar */
+    box-sizing: border-box;
     padding: 14px;
     background: transparent;
     color: var(--neon-cyan);
@@ -347,6 +350,9 @@ body[data-page="metrics"] .topnav-link[data-nav="metrics"] {
 .chart-box {
     display: flex;
     flex-direction: column;
+    /* let grid cells shrink below the canvas's drawn width; without this the
+       per-family chart spilled off-screen on 1280-1366 px laptop screens */
+    min-width: 0;
 }
 
 .chart-box h3 {
